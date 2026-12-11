@@ -169,6 +169,7 @@ summary::-webkit-details-marker{display:none}
      <div class="row"><div class="lab"><label for="vidRes">Resolució (costat llarg)</label></div><select id="vidRes"><option value="exact" hidden disabled>Mida del format</option><option value="3840" selected>4K UHD · 3840 px</option><option value="2560">2K · 2560 px</option><option value="1920">Full HD · 1920 px</option></select></div>
      <div class="row"><div class="lab"><label for="vidFps">Fotogrames per segon</label></div><select id="vidFps"><option value="30" selected>30</option><option value="60">60</option></select></div>
      <div class="row"><div class="lab"><label for="videoDur">Durada</label></div><select id="videoDur"><option value="full">Pista sencera</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
+     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px"><input type="checkbox" id="noAudio"> Exporta sense so</label>
      <button class="btn solid" id="exportMp4">Exportar MP4 (H.264 + AAC)</button>
      <button class="btn quiet" id="cancelExport" style="margin-top:8px;display:none">Cancel·lar</button>
      <div id="videoStatus" class="stat"></div>
@@ -244,7 +245,8 @@ summary::-webkit-details-marker{display:none}
    <div class="row"><div class="lab"><label for="pFps">Fotogrames per segon</label></div><select id="pFps"><option value="30" selected>30</option><option value="60">60</option></select></div>
    <div class="row"><div class="lab"><label for="pQual">Qualitat</label></div><select id="pQual"><option value="20000000" selected>Màxima · 20 Mbps</option><option value="12000000">Alta · 12 Mbps</option><option value="6000000">Estàndard · 6 Mbps</option></select></div>
    <div class="row"><div class="lab"><label for="pDur">Durada</label></div><select id="pDur"><option value="full">La pista més llarga</option><option value="10">10 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
-   <button class="btn solid" id="pMp4">Exportar MP4 (H.264 + AAC)</button>
+   <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px"><input type="checkbox" id="pNoAudio"> Exporta sense so</label>
+     <button class="btn solid" id="pMp4">Exportar MP4 (H.264 + AAC)</button>
    <div class="stat pOverNote"></div>
    <button class="btn quiet" id="pCancel" style="margin-top:8px;display:none">Cancel·lar</button>
    <div id="pVStatus" class="stat"></div>
@@ -3624,8 +3626,8 @@ EFFECTS.push({
     try {
       var s0 = outSz('vidRes'), vc = await pickVideoConfig(s0[0], s0[1], fps);
       if (!vc) throw new Error('el navegador no pot codificar H.264 a aquesta mida');
-      var w = vc.w, h = vc.h, sr = buf.sampleRate, nch = Math.min(2, buf.numberOfChannels), audioBuf = buf, acodec = 'aac';
-      var acfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: nch, bitrate: 192000 }, sup = await AudioEncoder.isConfigSupported(acfg).catch(function () { return { supported: false }; });
+      var noAud = $('noAudio').checked, w = vc.w, h = vc.h, sr = buf.sampleRate, nch = Math.min(2, buf.numberOfChannels), audioBuf = buf, acodec = 'aac';
+      var acfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: nch, bitrate: 192000 }, sup = noAud ? { supported: true } : await AudioEncoder.isConfigSupported(acfg).catch(function () { return { supported: false }; });
       if (!sup.supported) {
         acodec = 'opus'; sr = 48000; acfg = { codec: 'opus', sampleRate: 48000, numberOfChannels: nch, bitrate: 160000 };
         sup = await AudioEncoder.isConfigSupported(acfg).catch(function () { return { supported: false }; });
@@ -3633,7 +3635,7 @@ EFFECTS.push({
         if (buf.sampleRate !== 48000) audioBuf = await resampleTo(buf, 48000);
       }
       var target = new Mp4Muxer.ArrayBufferTarget();
-      var muxer = new Mp4Muxer.Muxer({ target: target, video: { codec: 'avc', width: w, height: h }, audio: { codec: acodec, numberOfChannels: nch, sampleRate: sr }, fastStart: 'in-memory' });
+      var muxer = new Mp4Muxer.Muxer({ target: target, video: { codec: 'avc', width: w, height: h }, audio: noAud ? undefined : { codec: acodec, numberOfChannels: nch, sampleRate: sr }, fastStart: 'in-memory' });
       venc = new VideoEncoder({ output: function (c, m) { muxer.addVideoChunk(c, m); }, error: function (e) { encErr = e; } });
       venc.configure(vc.config);
       applySize(w, h);
@@ -3652,6 +3654,7 @@ EFFECTS.push({
         }
       }
       await venc.flush();
+      if (!noAud) {
       $('videoStatus').textContent = 'Codificant àudio…';
       aenc = new AudioEncoder({ output: function (c, m) { muxer.addAudioChunk(c, m); }, error: function (e) { encErr = e; } });
       aenc.configure(acfg);
@@ -3663,9 +3666,10 @@ EFFECTS.push({
         aenc.encode(ad); ad.close(); if (aenc.encodeQueueSize > 16) await sleep(2);
       }
       await aenc.flush();
+      }
       muxer.finalize();
       var blob = new Blob([target.buffer], { type: 'video/mp4' }); download(blob, 'op-art-' + E.id + '-' + w + 'x' + h + '.mp4');
-      $('videoStatus').textContent = 'MP4 exportat · ' + w + '×' + h + ' · ' + fps + ' fps · ' + lim.toFixed(1) + ' s · ' + (blob.size / 1048576).toFixed(1) + ' MB · àudio ' + (acodec === 'aac' ? 'AAC' : 'Opus') + (vc.scaled ? ' · resolució reduïda per compatibilitat' : '');
+      $('videoStatus').textContent = 'MP4 exportat · ' + w + '×' + h + ' · ' + fps + ' fps · ' + lim.toFixed(1) + ' s · ' + (blob.size / 1048576).toFixed(1) + ' MB · ' + (noAud ? 'sense so' : 'àudio ' + (acodec === 'aac' ? 'AAC' : 'Opus')) + (vc.scaled ? ' · resolució reduïda per compatibilitat' : '');
     } catch (e) {
       showErr('Exportació MP4: ' + (e && e.message ? e.message : e)); $('videoStatus').textContent = '';
     } finally {
@@ -4150,10 +4154,10 @@ EFFECTS.push({
     var cv = document.createElement('canvas'), ctx = cv.getContext('2d'), St = $('pVStatus'), keepOver = PO.over;
     try {
       var vc = await pickVideoConfig(PO.W * s, PO.H * s, fps, +$('pQual').value); if (!vc) throw new Error('el navegador no pot codificar H.264 a aquesta mida');
-      var w = vc.w, h = vc.h; cv.width = w; cv.height = h; var sr = 48000, nch = 2, acodec = 'aac', acfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: nch, bitrate: 192000 };
-      var sup = await AudioEncoder.isConfigSupported(acfg).catch(function () { return { supported: false }; });
+      var noAud = $('pNoAudio').checked, w = vc.w, h = vc.h; cv.width = w; cv.height = h; var sr = 48000, nch = 2, acodec = 'aac', acfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: nch, bitrate: 192000 };
+      var sup = noAud ? { supported: true } : await AudioEncoder.isConfigSupported(acfg).catch(function () { return { supported: false }; });
       if (!sup.supported) { acodec = 'opus'; acfg = { codec: 'opus', sampleRate: sr, numberOfChannels: nch, bitrate: 160000 }; sup = await AudioEncoder.isConfigSupported(acfg).catch(function () { return { supported: false }; }); if (!sup.supported) throw new Error('el navegador no pot codificar àudio (ni AAC ni Opus)'); }
-      var target = new Mp4Muxer.ArrayBufferTarget(), muxer = new Mp4Muxer.Muxer({ target: target, video: { codec: 'avc', width: w, height: h }, audio: { codec: acodec, numberOfChannels: nch, sampleRate: sr }, fastStart: 'in-memory' });
+      var target = new Mp4Muxer.ArrayBufferTarget(), muxer = new Mp4Muxer.Muxer({ target: target, video: { codec: 'avc', width: w, height: h }, audio: noAud ? undefined : { codec: acodec, numberOfChannels: nch, sampleRate: sr }, fastStart: 'in-memory' });
       venc = new VideoEncoder({ output: function (c, m) { muxer.addVideoChunk(c, m); }, error: function (e) { encErr = e; } }); venc.configure(vc.config);
       var t0 = Date.now(); PO.over = pOverExp();
       for (var i = 0; i < nFrames; i++) {
@@ -4164,6 +4168,7 @@ EFFECTS.push({
         if (i % 4 === 0) { var el = (Date.now() - t0) / 1000, eta = i ? el / i * (nFrames - i) : 0; St.textContent = 'Codificant vídeo ' + w + '×' + h + ' · ' + Math.round(i / nFrames * 100) + '% · queden ~' + Math.ceil(eta) + ' s' + (vc.scaled ? ' (resolució reduïda per compatibilitat)' : ''); await sleep(0); }
       }
       await venc.flush();
+      if (!noAud) {
       St.textContent = 'Barrejant i codificant l\'àudio…';
       var mix = await pMixAudio(lim, sr); aenc = new AudioEncoder({ output: function (c, m) { muxer.addAudioChunk(c, m); }, error: function (e) { encErr = e; } }); aenc.configure(acfg);
       var total = Math.min(mix.length, Math.round(lim * sr)), chunk = 4800, chans = [mix.getChannelData(0), mix.getChannelData(1)];
@@ -4171,9 +4176,11 @@ EFFECTS.push({
         if (encErr) throw encErr; var n = Math.min(chunk, total - p), data = new Float32Array(n * nch); data.set(chans[0].subarray(p, p + n), 0); data.set(chans[1].subarray(p, p + n), n);
         var ad = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: nch, timestamp: Math.round(p / sr * 1e6), data: data }); aenc.encode(ad); ad.close(); if (aenc.encodeQueueSize > 16) await sleep(2);
       }
-      await aenc.flush(); muxer.finalize();
+      await aenc.flush();
+      }
+      muxer.finalize();
       var blob = new Blob([target.buffer], { type: 'video/mp4' }); download(blob, 'cartell-' + w + 'x' + h + '.mp4');
-      St.textContent = 'MP4 exportat · ' + w + '×' + h + ' · ' + fps + ' fps · ' + lim.toFixed(1) + ' s · ' + (blob.size / 1048576).toFixed(1) + ' MB · àudio ' + (acodec === 'aac' ? 'AAC' : 'Opus') + ' · ' + Math.round(vc.bitrate / 1e6) + ' Mbps' + (vc.scaled ? ' · resolució reduïda per compatibilitat' : '');
+      St.textContent = 'MP4 exportat · ' + w + '×' + h + ' · ' + fps + ' fps · ' + lim.toFixed(1) + ' s · ' + (blob.size / 1048576).toFixed(1) + ' MB · ' + (noAud ? 'sense so' : 'àudio ' + (acodec === 'aac' ? 'AAC' : 'Opus')) + ' · ' + Math.round(vc.bitrate / 1e6) + ' Mbps' + (vc.scaled ? ' · resolució reduïda per compatibilitat' : '');
     } catch (e) { pStatus('Exportació MP4: ' + (e && e.message ? e.message : e), true); St.textContent = ''; }
     finally {
       try { if (venc && venc.state !== 'closed') venc.close(); } catch (e) {} try { if (aenc && aenc.state !== 'closed') aenc.close(); } catch (e) {}
