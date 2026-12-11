@@ -168,7 +168,7 @@ summary::-webkit-details-marker{display:none}
     <div class="group"><h3>Exportar vídeo MP4</h3>
      <div class="row"><div class="lab"><label for="vidRes">Resolució (costat llarg)</label></div><select id="vidRes"><option value="exact" hidden disabled>Mida del format</option><option value="3840" selected>4K UHD · 3840 px</option><option value="2560">2K · 2560 px</option><option value="1920">Full HD · 1920 px</option></select></div>
      <div class="row"><div class="lab"><label for="vidFps">Fotogrames per segon</label></div><select id="vidFps"><option value="30" selected>30</option><option value="60">60</option></select></div>
-     <div class="row"><div class="lab"><label for="videoDur">Durada</label></div><select id="videoDur"><option value="full">Pista sencera</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
+     <div class="row"><div class="lab"><label for="videoDur">Durada</label></div><select id="videoDur"><option value="full">Pista sencera</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="custom">Personalitzada…</option></select><input id="videoDurCus" type="number" min="1" max="600" step="0.5" value="20" aria-label="Durada en segons" style="display:none;margin-top:8px;width:100%"></div>
      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px"><input type="checkbox" id="noAudio"> Exporta sense so</label>
      <button class="btn solid" id="exportMp4">Exportar MP4 (H.264 + AAC)</button>
      <button class="btn quiet" id="cancelExport" style="margin-top:8px;display:none">Cancel·lar</button>
@@ -244,7 +244,7 @@ summary::-webkit-details-marker{display:none}
    <div class="row"><div class="lab"><label for="pVScale">Mida</label></div><select id="pVScale"><option value="1" selected>1× (mida del format)</option><option value="2">2×</option></select></div>
    <div class="row"><div class="lab"><label for="pFps">Fotogrames per segon</label></div><select id="pFps"><option value="30" selected>30</option><option value="60">60</option></select></div>
    <div class="row"><div class="lab"><label for="pQual">Qualitat</label></div><select id="pQual"><option value="20000000" selected>Màxima · 20 Mbps</option><option value="12000000">Alta · 12 Mbps</option><option value="6000000">Estàndard · 6 Mbps</option></select></div>
-   <div class="row"><div class="lab"><label for="pDur">Durada</label></div><select id="pDur"><option value="full">La pista més llarga</option><option value="10">10 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
+   <div class="row"><div class="lab"><label for="pDur">Durada</label></div><select id="pDur"><option value="full">La pista més llarga</option><option value="10">10 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="custom">Personalitzada…</option></select><input id="pDurCus" type="number" min="1" max="600" step="0.5" value="20" aria-label="Durada en segons" style="display:none;margin-top:8px;width:100%"></div>
    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px"><input type="checkbox" id="pNoAudio"> Exporta sense so</label>
      <button class="btn solid" id="pMp4">Exportar MP4 (H.264 + AAC)</button>
    <div class="stat pOverNote"></div>
@@ -3581,7 +3581,7 @@ EFFECTS.push({
     if (recording) return;
     var mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(function (t) { return window.MediaRecorder && MediaRecorder.isTypeSupported(t); });
     if (!mime) { $('videoStatus').textContent = 'Aquest navegador no pot gravar vídeo WebM.'; return; }
-    var s = outSz('vidRes', 1920), d = $('videoDur').value, lim = d === 'full' ? duration : Math.min(duration, +d);
+    var s = outSz('vidRes', 1920), d = durVal('videoDur'), lim = d === 'full' ? duration : Math.min(duration, +d);
     await ensureCtx(); if (playing) pausePlayback();
     var wasLoop = loop; loop = false; offset = 0; applySize(s[0], s[1]);
     var vs = stage.captureStream(30), ms = new MediaStream(vs.getVideoTracks().concat(recDest.stream.getAudioTracks()));
@@ -3613,6 +3613,8 @@ EFFECTS.push({
     }
     return null;
   }
+  function durVal(id) { var v = $(id).value; if (v !== 'custom') return v; return String(Math.max(1, Math.min(600, +$(id + 'Cus').value || 10))); }
+  ['videoDur', 'pDur'].forEach(function (id) { var sel = $(id), box = $(id + 'Cus'); sel.addEventListener('input', function () { box.style.display = sel.value === 'custom' ? '' : 'none'; }); });
   async function resampleTo(b, sr) { var off = new OfflineAudioContext(b.numberOfChannels, Math.ceil(b.duration * sr), sr), s = off.createBufferSource(); s.buffer = b; s.connect(off.destination); s.start(); return off.startRendering(); }
   async function exportMp4() {
     if (!buf) { $('videoStatus').textContent = 'Primer importa un fitxer MP3 o WAV.'; return; }
@@ -3622,7 +3624,7 @@ EFFECTS.push({
     }
     exporting = true; cancelFlag = false; if (playing) pausePlayback();
     $('exportMp4').disabled = true; $('exportVideo').disabled = true; $('cancelExport').style.display = 'block';
-    var fps = +$('vidFps').value, d = $('videoDur').value, lim = d === 'full' ? duration : Math.min(duration, +d), nFrames = Math.max(1, Math.floor(lim * fps)), encErr = null, venc = null, aenc = null;
+    var fps = +$('vidFps').value, d = durVal('videoDur'), lim = d === 'full' ? duration : Math.min(duration, +d), nFrames = Math.max(1, Math.floor(lim * fps)), encErr = null, venc = null, aenc = null;
     try {
       var s0 = outSz('vidRes'), vc = await pickVideoConfig(s0[0], s0[1], fps);
       if (!vc) throw new Error('el navegador no pot codificar H.264 a aquesta mida');
@@ -4150,7 +4152,7 @@ EFFECTS.push({
     if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof VideoFrame === 'undefined' || typeof Mp4Muxer === 'undefined') { pStatus('Aquest navegador no té WebCodecs (cal Chrome o Edge recents).', true); return; }
     if (PO.playing) pPause();
     PO.exporting = true; PO.cancel = false; $('pMp4').disabled = true; $('pCancel').style.display = 'block';
-    var fps = +$('pFps').value, d = $('pDur').value, md = pMasterDur(), lim = d === 'full' ? md : +d, nFrames = Math.max(1, Math.floor(lim * fps)), encErr = null, venc = null, aenc = null, s = +$('pVScale').value;
+    var fps = +$('pFps').value, d = durVal('pDur'), md = pMasterDur(), lim = d === 'full' ? md : +d, nFrames = Math.max(1, Math.floor(lim * fps)), encErr = null, venc = null, aenc = null, s = +$('pVScale').value;
     var cv = document.createElement('canvas'), ctx = cv.getContext('2d'), St = $('pVStatus'), keepOver = PO.over;
     try {
       var vc = await pickVideoConfig(PO.W * s, PO.H * s, fps, +$('pQual').value); if (!vc) throw new Error('el navegador no pot codificar H.264 a aquesta mida');
